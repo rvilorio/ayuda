@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Mesa de Ayuda - ISFODOSU</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js para gráficos -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Plugin DataLabels para Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+    <!-- Scripts de Google API -->
+    <script async defer src="https://apis.google.com/js/api.js" onload="gapiLoaded()"></script>
+    <script async defer src="https://accounts.google.com/gsi/client" onload="gisLoaded()"></script>
+    <!-- Iconos -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+        /* Scrollbar personalizado */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800">
+
+    <!-- Pantalla de Carga Inicial -->
+    <div id="uploadScreen" class="min-h-screen flex flex-col items-center justify-center p-4 transition-opacity duration-500">
+        <div class="bg-white p-8 rounded-xl shadow-lg max-w-md w-full text-center space-y-6">
+            <div class="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center mx-auto">
+                <i class="fa-solid fa-cloud-arrow-up text-3xl text-blue-900"></i>
+            </div>
+            <div>
+                <h2 class="text-2xl font-bold text-slate-800">Cargar Reporte de Casos</h2>
+                <p class="text-slate-500 mt-2 text-sm">Selecciona la fuente de datos para generar el dashboard.</p>
+            </div>
+            
+            <div class="space-y-3">
+                <!-- Opción 1: Archivo Local -->
+                <label class="block w-full cursor-pointer group">
+                    <span class="sr-only">Elegir archivo local</span>
+                    <div class="w-full py-3 px-4 bg-blue-900 hover:bg-blue-800 text-white rounded-lg font-medium transition-colors flex items-center justify-center shadow-md relative overflow-hidden">
+                        <i class="fa-solid fa-folder-open mr-2"></i>
+                        <span>Abrir desde PC / Drive Local</span>
+                    </div>
+                    <input type="file" id="fileInput" accept=".csv,.txt" class="hidden" onchange="handleFileUpload(this)">
+                </label>
+
+                <div class="relative flex py-1 items-center">
+                    <div class="flex-grow border-t border-gray-200"></div>
+                    <span class="flex-shrink-0 mx-4 text-gray-400 text-xs">O CONECTAR NUBE</span>
+                    <div class="flex-grow border-t border-gray-200"></div>
+                </div>
+
+                <!-- Opción 2: Google Drive API -->
+                <button onclick="handleAuthClick()" class="w-full py-3 px-4 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg font-medium transition-colors flex items-center justify-center shadow-sm">
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/1/12/Google_Drive_icon_%282020%29.svg" class="w-5 h-5 mr-2" alt="Drive">
+                    Seleccionar de Google Drive
+                </button>
+
+                <!-- Opción 3: Demo -->
+                <button onclick="loadSampleData()" class="w-full py-2 px-4 text-blue-600 hover:text-blue-800 text-sm font-medium transition-colors">
+                    Ver Demo (Datos de prueba)
+                </button>
+            </div>
+            
+            <!-- Configuración API (Colapsable) -->
+            <div class="text-left mt-4">
+                <button onclick="toggleConfig()" class="text-xs text-gray-400 hover:text-gray-600 flex items-center">
+                    <i class="fa-solid fa-gear mr-1"></i> Configurar API Keys (Solo para opción Nube)
+                </button>
+                <div id="apiConfig" class="hidden mt-3 p-3 bg-gray-50 rounded-lg border border-gray-200 text-xs space-y-2">
+                    <p class="text-gray-500 mb-2">Requerido para usar el botón de Google Drive.</p>
+                    <input type="text" id="gClientId" placeholder="Client ID" class="w-full p-2 border rounded">
+                    <input type="text" id="gApiKey" placeholder="API Key" class="w-full p-2 border rounded">
+                    <button onclick="saveConfig()" class="w-full bg-green-600 text-white py-1 rounded hover:bg-green-700">Guardar Configuración</button>
+                </div>
+            </div>
+
+            <p class="text-xs text-slate-400 mt-2">
+                Nota: Para usar la opción de Nube, debes ejecutar este archivo en un servidor local (localhost).
+            </p>
+        </div>
+    </div>
+
+    <!-- Dashboard Principal (Oculto inicialmente) -->
+    <div id="mainDashboard" class="hidden min-h-screen relative">
+        
+        <!-- Header -->
+        <header class="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex justify-between items-center">
+                <div class="flex items-center space-x-3">
+                    <div class="bg-blue-900 p-2 rounded-lg text-white">
+                        <i class="fa-solid fa-chart-line"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-blue-900">Mesa de Ayuda</h1>
+                        <p class="text-xs text-slate-500">ISFODOSU - Reporte Interactivo</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <!-- Botón Nuevo Ticket -->
+                    <button onclick="openModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center shadow-sm transition-colors">
+                        <i class="fa-solid fa-plus mr-2"></i> Nuevo Ticket
+                    </button>
+                    
+                    <button onclick="resetApp()" class="text-sm text-blue-600 hover:text-blue-800 font-medium flex items-center ml-2">
+                        <i class="fa-solid fa-rotate-right mr-1"></i> Reiniciar
+                    </button>
+                    <span class="bg-slate-100 text-slate-600 px-3 py-1 rounded-full text-xs font-bold hidden sm:inline-block" id="totalBadge">
+                        0 Registros
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+            
+            <!-- Tarjetas KPI -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <!-- Total -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+                    <div class="p-3 rounded-full bg-blue-600 text-white">
+                        <i class="fa-solid fa-layer-group text-xl"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm text-slate-500 font-medium">Total Tickets</p>
+                        <h3 class="text-2xl font-bold text-slate-800" id="kpiTotal">0</h3>
+                        <p class="text-xs text-slate-400 mt-1">Base de datos cargada</p>
+                    </div>
+                </div>
+                <!-- Pendientes -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+                    <div class="p-3 rounded-full bg-yellow-500 text-white">
+                        <i class="fa-regular fa-clock text-xl"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm text-slate-500 font-medium">Pendientes</p>
+                        <h3 class="text-2xl font-bold text-slate-800" id="kpiOpen">0</h3>
+                        <p class="text-xs text-slate-400 mt-1" id="kpiOpenSubtext">En curso o nuevos</p>
+                    </div>
+                </div>
+                <!-- Cerrados -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+                    <div class="p-3 rounded-full bg-green-500 text-white">
+                        <i class="fa-solid fa-check-circle text-xl"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm text-slate-500 font-medium">Cerrados</p>
+                        <h3 class="text-2xl font-bold text-slate-800" id="kpiClosed">0</h3>
+                        <p class="text-xs text-slate-400 mt-1" id="kpiEfficiency">0% Resolución</p>
+                    </div>
+                </div>
+                <!-- Alta Prioridad -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+                    <div class="p-3 rounded-full bg-red-500 text-white">
+                        <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm text-slate-500 font-medium">Alta Prioridad</p>
+                        <h3 class="text-2xl font-bold text-slate-800" id="kpiHigh">0</h3>
+                        <p class="text-xs text-slate-400 mt-1">Casos urgentes</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráficos -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <!-- Gráfico Técnicos -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
+                    <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center">
+                        <i class="fa-solid fa-users text-blue-600 mr-2"></i>
+                        Top 10 Técnicos (Carga de Trabajo)
+                    </h3>
+                    <div class="chart-container">
+                        <canvas id="techChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Gráfico Estados y Tipos -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
+                    <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center">
+                        <i class="fa-solid fa-chart-pie text-green-600 mr-2"></i>
+                        Distribución por Estado
+                    </h3>
+                    <div class="chart-container">
+                        <canvas id="statusChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabla de Datos -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden flex flex-col h-[600px]">
+                <div class="p-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-center gap-4 flex-shrink-0">
+                    <h3 class="text-lg font-bold text-slate-800 flex items-center">
+                        <i class="fa-solid fa-list-ul text-slate-500 mr-2"></i>
+                        Detalle de Tickets
+                    </h3>
+                    
+                    <div class="flex space-x-3 w-full md:w-auto">
+                        <div class="relative flex-1 md:w-64">
+                            <i class="fa-solid fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400 text-sm"></i>
+                            <input type="text" id="searchInput" onkeyup="filterData()" placeholder="Buscar ticket, usuario..." 
+                                class="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <select id="statusFilter" onchange="filterData()" class="pl-3 pr-8 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                            <option value="Todos">Todos los Estados</option>
+                            <option value="Abiertos">Abiertos / En curso</option>
+                            <option value="Cerrados">Cerrados</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="overflow-auto custom-scrollbar flex-grow bg-white">
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-slate-50 text-slate-600 font-medium sticky top-0 shadow-sm z-10">
+                            <tr>
+                                <th class="px-6 py-4">ID</th>
+                                <th class="px-6 py-4">Estado</th>
+                                <th class="px-6 py-4">Prioridad</th>
+                                <th class="px-6 py-4">Título / Solicitante</th>
+                                <th class="px-6 py-4">Categoría</th>
+                                <th class="px-6 py-4">Técnico</th>
+                                <th class="px-6 py-4">Fecha</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableBody" class="divide-y divide-slate-100">
+                            <!-- Filas generadas por JS -->
+                        </tbody>
+                    </table>
+                    <div id="noResults" class="hidden p-8 text-center text-slate-400">
+                        <p>No se encontraron resultados para los filtros actuales.</p>
+                    </div>
+                </div>
+                <div class="p-3 border-t border-slate-200 bg-slate-50 text-xs text-slate-500 flex justify-between flex-shrink-0">
+                    <span id="showingCount">Mostrando 0 registros</span>
+                    <span>ISFODOSU - Reporte 2025</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- MODAL AGREGAR TICKET -->
+        <div id="addTicketModal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full transform transition-all scale-95 opacity-0" id="modalContent">
+                <!-- Header Modal -->
+                <div class="bg-blue-900 text-white px-6 py-4 rounded-t-xl flex justify-between items-center">
+                    <h3 class="text-lg font-bold"><i class="fa-solid fa-plus-circle mr-2"></i> Nuevo Ticket</h3>
+                    <button onclick="closeModal()" class="text-blue-200 hover:text-white transition-colors">
+                        <i class="fa-solid fa-times text-lg"></i>
+                    </button>
+                </div>
+                
+                <!-- Body Modal (Formulario) -->
+                <form id="newTicketForm" onsubmit="addTicket(event)" class="p-6 space-y-4">
+                    
+                    <!-- Título -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Título / Asunto</label>
+                        <input type="text" name="titulo" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" placeholder="Ej: Fallo de conexión en lab 3">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <!-- Solicitante -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Solicitante</label>
+                            <input type="text" name="solicitante" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Nombre completo">
+                        </div>
+                        <!-- Categoría -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Categoría</label>
+                            <select name="categoria" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm bg-white">
+                                <option value="Hardware">Hardware</option>
+                                <option value="Software">Software</option>
+                                <option value="Redes">Redes</option>
+                                <option value="Correo Electronico">Correo Electrónico</option>
+                                <option value="Acceso/Seguridad">Acceso/Seguridad</option>
+                                <option value="General">General</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <!-- Prioridad -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Prioridad</label>
+                            <select name="prioridad" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm bg-white">
+                                <option value="Baja">Baja</option>
+                                <option value="Mediana" selected>Mediana</option>
+                                <option value="Alta">Alta</option>
+                                <option value="Urgente">Urgente</option>
+                            </select>
+                        </div>
+                        <!-- Estado -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Estado</label>
+                            <select name="estado" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm bg-white">
+                                <option value="Nuevo">Nuevo</option>
+                                <option value="En curso (asignada)">En curso</option>
+                                <option value="En espera">En espera</option>
+                                <option value="Cerrado">Cerrado</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Técnico -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Técnico Asignado</label>
+                        <input type="text" name="tecnico" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Ej: Juan Perez (Opcional)">
+                    </div>
+
+                    <!-- Botones -->
+                    <div class="pt-4 flex justify-end space-x-3">
+                        <button type="button" onclick="closeModal()" class="px-4 py-2 text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg text-sm font-medium transition-colors">Cancelar</button>
+                        <button type="submit" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-md transition-colors">Guardar Ticket</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Scripts de Lógica -->
+    <script>
+        // Registrar plugin DataLabels
+        Chart.register(ChartDataLabels);
+
+        // --- Variables Globales ---
+        let allTickets = [];
+        let filteredTickets = [];
+        let techChartInstance = null;
+        let statusChartInstance = null;
+
+        // --- CONFIGURACIÓN GOOGLE DRIVE ---
+        // Obtener credenciales desde localStorage para persistencia
+        let GOOGLE_CLIENT_ID = localStorage.getItem('g_client_id') || '';
+        let GOOGLE_API_KEY = localStorage.getItem('g_api_key') || '';
+        const DISCOVERY_DOC = 'https://www.googleapis.com/discovery/v1/apis/drive/v3/rest';
+        const SCOPES = 'https://www.googleapis.com/auth/drive.readonly';
+
+        let tokenClient;
+        let gapiInited = false;
+        let gisInited = false;
+
+        function toggleConfig() {
+            const el = document.getElementById('apiConfig');
+            el.classList.toggle('hidden');
+            // Pre-llenar si existen
+            document.getElementById('gClientId').value = GOOGLE_CLIENT_ID;
+            document.getElementById('gApiKey').value = GOOGLE_API_KEY;
+        }
+
+        function saveConfig() {
+            GOOGLE_CLIENT_ID = document.getElementById('gClientId').value.trim();
+            GOOGLE_API_KEY = document.getElementById('gApiKey').value.trim();
+            localStorage.setItem('g_client_id', GOOGLE_CLIENT_ID);
+            localStorage.setItem('g_api_key', GOOGLE_API_KEY);
+            alert('Configuración guardada. Intenta conectar nuevamente.');
+            // Reiniciar librerías con nuevos datos
+            gapiLoaded();
+            gisLoaded();
+        }
+
+        function gapiLoaded() {
+            gapi.load('client:picker', initializeGapiClient);
+        }
+
+        async function initializeGapiClient() {
+            if(!GOOGLE_API_KEY) return; // Esperar configuración
+            await gapi.client.init({
+                apiKey: GOOGLE_API_KEY,
+                discoveryDocs: [DISCOVERY_DOC],
+            });
+            gapiInited = true;
+        }
+
+        function gisLoaded() {
+            if(!GOOGLE_CLIENT_ID) return; // Esperar configuración
+            tokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: GOOGLE_CLIENT_ID,
+                scope: SCOPES,
+                callback: '', // Definido al momento de click
+            });
+            gisInited = true;
+        }
+
+        function handleAuthClick() {
+            if (!GOOGLE_CLIENT_ID || !GOOGLE_API_KEY) {
+                alert("Por favor configura tus API Keys de Google primero (botón 'Configurar API Keys' abajo).");
+                toggleConfig();
+                return;
+            }
+            
+            // Verificar protocolo
+            if (window.location.protocol === 'file:') {
+                alert("ERROR: Google no permite autenticación desde archivos locales (file://). Debes abrir este HTML usando un servidor local (ej. Live Server en VS Code o http://localhost).");
+                return;
+            }
+
+            tokenClient.callback = async (resp) => {
+                if (resp.error !== undefined) {
+                    throw (resp);
+                }
+                createPicker(resp.access_token);
+            };
+
+            if (gapi.client.getToken() === null) {
+                tokenClient.requestAccessToken({prompt: 'consent'});
+            } else {
+                tokenClient.requestAccessToken({prompt: ''});
+            }
+        }
+
+        function createPicker(accessToken) {
+            const view = new google.picker.View(google.picker.ViewId.DOCS);
+            view.setMimeTypes("text/csv,text/plain,application/vnd.google-apps.spreadsheet,application/vnd.ms-excel");
+            
+            const picker = new google.picker.PickerBuilder()
+                .enableFeature(google.picker.Feature.NAV_HIDDEN)
+                .setDeveloperKey(GOOGLE_API_KEY)
+                .setAppId(GOOGLE_CLIENT_ID)
+                .setOAuthToken(accessToken)
+                .addView(view)
+                .addView(new google.picker.DocsUploadView())
+                .setCallback(pickerCallback)
+                .build();
+            picker.setVisible(true);
+        }
+
+        async function pickerCallback(data) {
+            if (data.action === google.picker.Action.PICKED) {
+                const fileId = data.docs[0].id;
+                const fileName = data.docs[0].name;
+                
+                try {
+                    // Descargar el contenido del archivo
+                    const response = await gapi.client.drive.files.get({
+                        fileId: fileId,
+                        alt: 'media'
+                    });
+                    
+                    const text = response.body;
+                    const parsedData = parseCSV(text);
+                    
+                    if (parsedData.length > 0) {
+                        initDashboard(parsedData);
+                    } else {
+                        alert("El archivo seleccionado está vacío o no tiene el formato correcto.");
+                    }
+                } catch (err) {
+                    console.error("Error leyendo archivo de Drive:", err);
+                    alert("Error leyendo el archivo. Asegúrate de que es un CSV/Texto válido.");
+                }
+            }
+        }
+
+        // --- Parser CSV Robusto con Auto-Detección de Delimitador ---
+        function parseCSV(text) {
+            // 1. Detectar delimitador (Coma o Punto y coma)
+            const firstLine = text.split('\n')[0];
+            const commaCount = (firstLine.match(/,/g) || []).length;
+            const semiCount = (firstLine.match(/;/g) || []).length;
+            const delimiter = semiCount > commaCount ? ';' : ',';
+
+            console.log("Delimitador detectado:", delimiter);
+
+            const rows = [];
+            let currentRow = [];
+            let currentVal = '';
+            let inQuotes = false;
+            
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i];
+                const nextChar = text[i + 1];
+
+                if (inQuotes) {
+                    if (char === '"') {
+                        if (nextChar === '"') {
+                            currentVal += '"';
+                            i++; 
+                        } else {
+                            inQuotes = false;
+                        }
+                    } else {
+                        currentVal += char;
+                    }
+                } else {
+                    if (char === '"') {
+                        inQuotes = true;
+                    } else if (char === delimiter) { 
+                        currentRow.push(currentVal.trim());
+                        currentVal = '';
+                    } else if (char === '\n' || char === '\r') {
+                        if (currentVal || currentRow.length > 0) {
+                            currentRow.push(currentVal.trim());
+                            if (currentRow.length > 1) rows.push(currentRow);
+                        }
+                        currentRow = [];
+                        currentVal = '';
+                        if (char === '\r' && nextChar === '\n') i++; 
+                    } else {
+                        currentVal += char;
+                    }
+                }
+            }
+            if (currentVal || currentRow.length > 0) {
+                currentRow.push(currentVal.trim());
+                if (currentRow.length > 1) rows.push(currentRow);
+            }
+
+            return rows.slice(1).map(row => {
+                if(row.length < 5) return null;
+                const status = row[1] || 'Desconocido';
+                return {
+                    id: row[0] || 'N/A',
+                    estado: status,
+                    tipo: row[2] || 'General',
+                    prioridad: row[4] || 'Baja',
+                    categoria: (row[5] && row[5] !== '') ? row[5] : (row[3] || 'General'),
+                    titulo: row[6] || 'Sin título',
+                    solicitante: row[8] || 'Anónimo',
+                    tecnico: row[9] || 'Sin Asignar',
+                    fecha: row[10] || ''
+                };
+            }).filter(item => item !== null);
+        }
+
+        // --- Manejo de Archivos ---
+        function handleFileUpload(input) {
+            const file = input.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                try {
+                    const data = parseCSV(text);
+                    if (data.length > 0) {
+                        initDashboard(data);
+                    } else {
+                        alert("No se encontraron datos válidos en el archivo.");
+                    }
+                } catch (error) {
+                    console.error(error);
+                    alert("Error al procesar el archivo. Asegúrate de que es un CSV válido.");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function loadSampleData() {
+            const sample = [
+                { id: "18128", estado: "En curso (asignada)", prioridad: "Mediana", categoria: "Correo", titulo: "Solicitud dominio", solicitante: "Gregory Santos", tecnico: "Dany Alexander", fecha: "02-01-2025" },
+                { id: "18129", estado: "Cerrado", prioridad: "Alta", categoria: "Redes", titulo: "Fallo Internet", solicitante: "Maria Perez", tecnico: "TIC Soporte", fecha: "03-01-2025" },
+                { id: "18130", estado: "Nuevo", prioridad: "Baja", categoria: "Hardware", titulo: "Mouse roto", solicitante: "Juan Diaz", tecnico: "Sin Asignar", fecha: "03-01-2025" },
+                { id: "18131", estado: "Cerrado", prioridad: "Alta", categoria: "Software", titulo: "Error SAP", solicitante: "Admin", tecnico: "Dany Alexander", fecha: "04-01-2025" },
+            ];
+            initDashboard(sample);
+        }
+
+        function initDashboard(data) {
+            allTickets = data;
+            filteredTickets = data;
+            document.getElementById('uploadScreen').classList.add('hidden');
+            document.getElementById('mainDashboard').classList.remove('hidden');
+            updateDashboard();
+        }
+
+        function resetApp() {
+            allTickets = [];
+            document.getElementById('fileInput').value = '';
+            document.getElementById('mainDashboard').classList.add('hidden');
+            document.getElementById('uploadScreen').classList.remove('hidden');
+        }
+
+        // --- Lógica del Modal ---
+        function openModal() {
+            const modal = document.getElementById('addTicketModal');
+            const content = document.getElementById('modalContent');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                content.classList.remove('scale-95', 'opacity-0');
+                content.classList.add('scale-100', 'opacity-100');
+            }, 10);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('addTicketModal');
+            const content = document.getElementById('modalContent');
+            
+            content.classList.remove('scale-100', 'opacity-100');
+            content.classList.add('scale-95', 'opacity-0');
+            
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                document.getElementById('newTicketForm').reset();
+            }, 300);
+        }
+
+        function addTicket(event) {
+            event.preventDefault();
+            const formData = new FormData(event.target);
+            
+            let maxId = 0;
+            allTickets.forEach(t => {
+                const num = parseInt(t.id);
+                if (!isNaN(num) && num > maxId) maxId = num;
+            });
+            const newId = (maxId + 1).toString();
+            
+            const today = new Date();
+            const fechaStr = `${today.getDate().toString().padStart(2, '0')}-${(today.getMonth()+1).toString().padStart(2, '0')}-${today.getFullYear()}`;
+
+            const newTicket = {
+                id: newId,
+                titulo: formData.get('titulo'),
+                solicitante: formData.get('solicitante'),
+                categoria: formData.get('categoria'),
+                prioridad: formData.get('prioridad'),
+                estado: formData.get('estado'),
+                tecnico: formData.get('tecnico') || 'Sin Asignar',
+                tipo: 'General', 
+                fecha: fechaStr
+            };
+
+            allTickets.unshift(newTicket);
+            filterData(); 
+            closeModal();
+        }
+
+        function isClosed(status) {
+            const s = status.toLowerCase();
+            return s.includes('cerrado') || s.includes('resuelto') || s.includes('finalizado') || s.includes('solucionado');
+        }
+
+        // --- Actualización de la UI ---
+        function updateDashboard() {
+            const total = filteredTickets.length;
+            const closed = filteredTickets.filter(t => isClosed(t.estado)).length;
+            const open = total - closed;
+            const high = filteredTickets.filter(t => 
+                (t.prioridad.toLowerCase().includes('alta') || t.prioridad.toLowerCase().includes('urgente')) 
+                && !isClosed(t.estado)
+            ).length;
+            
+            const efficiency = total > 0 ? Math.round((closed / total) * 100) : 0;
+            const openPercentage = total > 0 ? Math.round((open / total) * 100) : 0;
+
+            document.getElementById('kpiTotal').textContent = total;
+            document.getElementById('kpiOpen').textContent = open;
+            document.getElementById('kpiClosed').textContent = closed;
+            document.getElementById('kpiHigh').textContent = high;
+            document.getElementById('kpiEfficiency').textContent = `${efficiency}% Resolución`;
+            document.getElementById('kpiOpenSubtext').textContent = `${openPercentage}% del total`;
+            document.getElementById('totalBadge').textContent = `${total} Registros`;
+            document.getElementById('showingCount').textContent = `Mostrando ${filteredTickets.length} registros`;
+
+            updateCharts();
+            renderTable();
+        }
+
+        function filterData() {
+            const term = document.getElementById('searchInput').value.toLowerCase();
+            const statusFilter = document.getElementById('statusFilter').value;
+
+            filteredTickets = allTickets.filter(item => {
+                const matchText = 
+                    item.id.toLowerCase().includes(term) ||
+                    item.titulo.toLowerCase().includes(term) ||
+                    item.solicitante.toLowerCase().includes(term) ||
+                    item.tecnico.toLowerCase().includes(term);
+
+                let matchStatus = true;
+                if (statusFilter === 'Cerrados') matchStatus = isClosed(item.estado);
+                else if (statusFilter === 'Abiertos') matchStatus = !isClosed(item.estado);
+
+                return matchText && matchStatus;
+            });
+
+            updateDashboard();
+        }
+
+        // --- Lógica de Gráficos (Chart.js) ---
+        function updateCharts() {
+            // Técnicos
+            const techCounts = {};
+            filteredTickets.forEach(t => {
+                const tech = t.tecnico || 'Sin Asignar';
+                techCounts[tech] = (techCounts[tech] || 0) + 1;
+            });
+            const sortedTechs = Object.entries(techCounts)
+                .sort((a,b) => b[1] - a[1])
+                .slice(0, 10);
+
+            // Estados
+            const statusCounts = {};
+            filteredTickets.forEach(t => {
+                let st = t.estado;
+                if(isClosed(st)) st = "Cerrado"; 
+                statusCounts[st] = (statusCounts[st] || 0) + 1;
+            });
+
+            // Chart Técnicos
+            const ctxTech = document.getElementById('techChart').getContext('2d');
+            if (techChartInstance) techChartInstance.destroy();
+            
+            techChartInstance = new Chart(ctxTech, {
+                type: 'bar',
+                data: {
+                    labels: sortedTechs.map(i => i[0]),
+                    datasets: [{
+                        label: 'Tickets Asignados',
+                        data: sortedTechs.map(i => i[1]),
+                        backgroundColor: '#1e3a8a',
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: 'y',
+                    layout: { padding: { right: 50 } },
+                    plugins: { 
+                        legend: { display: false },
+                        datalabels: { 
+                            color: '#333',
+                            anchor: 'end',
+                            align: 'end',
+                            offset: 4,
+                            font: { weight: 'bold' },
+                            formatter: Math.round
+                        }
+                    },
+                    scales: { 
+                        x: { beginAtZero: true, grace: '5%' },
+                        y: { ticks: { autoSkip: false, font: { size: 11 } } }
+                    }
+                },
+                plugins: [ChartDataLabels]
+            });
+
+            // Chart Estados
+            const ctxStatus = document.getElementById('statusChart').getContext('2d');
+            if (statusChartInstance) statusChartInstance.destroy();
+
+            statusChartInstance = new Chart(ctxStatus, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(statusCounts),
+                    datasets: [{
+                        data: Object.values(statusCounts),
+                        backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#6366f1', '#8b5cf6'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { position: 'right', labels: { boxWidth: 12, usePointStyle: true } },
+                        datalabels: {
+                            color: '#fff',
+                            font: { weight: 'bold' },
+                            formatter: (value, ctx) => {
+                                let sum = 0;
+                                let dataArr = ctx.chart.data.datasets[0].data;
+                                dataArr.map(data => {
+                                    sum += data;
+                                });
+                                let percentage = (value*100 / sum).toFixed(0)+"%";
+                                return percentage;
+                            }
+                        }
+                    }
+                },
+                plugins: [ChartDataLabels]
+            });
+        }
+
+        // --- Renderizado de Tabla ---
+        function renderTable() {
+            const tbody = document.getElementById('tableBody');
+            tbody.innerHTML = '';
+            
+            const displayData = filteredTickets.slice(0, 200);
+
+            if (displayData.length === 0) {
+                document.getElementById('noResults').classList.remove('hidden');
+                return;
+            }
+            document.getElementById('noResults').classList.add('hidden');
+
+            displayData.forEach(t => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition-colors border-b border-slate-100";
+                
+                let statusClass = "bg-slate-100 text-slate-700";
+                if (isClosed(t.estado)) statusClass = "bg-green-100 text-green-700";
+                else if (t.estado.toLowerCase().includes('nuevo')) statusClass = "bg-blue-100 text-blue-700";
+                else if (t.estado.toLowerCase().includes('curso')) statusClass = "bg-yellow-100 text-yellow-700";
+
+                let priorityColor = "bg-green-500";
+                if (t.prioridad.toLowerCase() === 'alta' || t.prioridad.toLowerCase() === 'urgente') priorityColor = "bg-red-500";
+                else if (t.prioridad.toLowerCase() === 'mediana') priorityColor = "bg-yellow-500";
+
+                tr.innerHTML = `
+                    <td class="px-6 py-4 font-medium text-blue-600 whitespace-nowrap">#${t.id}</td>
+                    <td class="px-6 py-4">
+                        <span class="px-2 py-1 rounded-full text-xs font-bold ${statusClass}">${t.estado}</span>
+                    </td>
+                    <td class="px-6 py-4">
+                        <div class="flex items-center">
+                            <div class="w-2 h-2 rounded-full mr-2 ${priorityColor}"></div>
+                            ${t.prioridad}
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 max-w-xs">
+                        <div class="text-slate-800 font-medium truncate" title="${t.titulo}">${t.titulo}</div>
+                        <div class="text-xs text-slate-500 truncate">${t.solicitante}</div>
+                    </td>
+                    <td class="px-6 py-4 text-slate-500 truncate max-w-[120px]" title="${t.categoria}">${t.categoria}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="flex items-center space-x-2">
+                            <div class="w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center text-xs font-bold text-blue-700">
+                                ${t.tecnico.charAt(0)}
+                            </div>
+                            <span class="text-xs truncate max-w-[100px]" title="${t.tecnico}">${t.tecnico}</span>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 text-slate-500 whitespace-nowrap text-xs">${t.fecha.split(' ')[0]}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    </script>
+</body>
+</html>
